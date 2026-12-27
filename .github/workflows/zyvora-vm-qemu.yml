@@ -49,21 +49,40 @@ jobs:
 
       - name: Fetch native dependencies
         working-directory: upstream-limbo/limbo-android-lib/src/main/jni
+        shell: bash
         run: |
           set -euxo pipefail
-          wget -q https://download.qemu.org/qemu-5.1.0.tar.xz
+          fetch() {
+            local output="$1"
+            shift
+            local url
+            for url in "$@"; do
+              if curl --fail --location --show-error --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 900 "$url" --output "$output"; then
+                return 0
+              fi
+              rm -f "$output"
+            done
+            echo "All download mirrors failed for $output" >&2
+            return 1
+          }
+
+          fetch qemu-5.1.0.tar.xz https://download.qemu.org/qemu-5.1.0.tar.xz
           tar -xJf qemu-5.1.0.tar.xz
           mv qemu-5.1.0 qemu
-          wget -q https://ftp.gnome.org/pub/GNOME/sources/glib/2.56/glib-2.56.1.tar.xz
+
+          fetch glib-2.56.1.tar.xz https://ftp.gnome.org/pub/GNOME/sources/glib/2.56/glib-2.56.1.tar.xz https://download.gnome.org/sources/glib/2.56/glib-2.56.1.tar.xz
           tar -xJf glib-2.56.1.tar.xz
           mv glib-2.56.1 glib
-          wget -q https://sourceware.org/pub/libffi/libffi-3.3.tar.gz
+
+          fetch libffi-3.3.tar.gz https://sourceware.org/pub/libffi/libffi-3.3.tar.gz https://github.com/libffi/libffi/releases/download/v3.3/libffi-3.3.tar.gz
           tar -xzf libffi-3.3.tar.gz
           mv libffi-3.3 libffi
-          wget -q https://www.cairographics.org/releases/pixman-0.40.0.tar.gz
+
+          fetch pixman-0.40.0.tar.gz https://www.cairographics.org/releases/pixman-0.40.0.tar.gz https://cairographics.org/releases/pixman-0.40.0.tar.gz https://ftp.osuosl.org/pub/blfs/conglomeration/pixman/pixman-0.40.0.tar.gz
           tar -xzf pixman-0.40.0.tar.gz
           mv pixman-0.40.0 pixman
-          wget -q https://www.libsdl.org/release/SDL2-2.0.8.tar.gz
+
+          fetch SDL2-2.0.8.tar.gz https://www.libsdl.org/release/SDL2-2.0.8.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.0.8/SDL2-2.0.8.tar.gz
           tar -xzf SDL2-2.0.8.tar.gz
           mv SDL2-2.0.8 SDL2
 
