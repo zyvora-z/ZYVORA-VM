@@ -1,0 +1,112 @@
+name: ZYVORA VM - QEMU Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/zyvora-vm-qemu.yml"
+      - "README.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build-qemu-apk:
+    name: Build branded ARM64 QEMU APK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      LIMBO_TAG: v6.0.1-LimboEmulator
+    steps:
+      - name: Checkout ZYVORA VM
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git wget curl make autoconf automake libtool-bin pkg-config flex bison gettext texinfo rsync libltdl-dev g++-multilib python3 patch xz-utils
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Set up Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-29" "build-tools;29.0.3" "ndk;22.1.7171670"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/22.1.7171670" >> "$GITHUB_ENV"
+
+      - name: Fetch pinned QEMU Android frontend source
+        run: |
+          git clone --depth 1 --branch "$LIMBO_TAG" https://github.com/limboemu/limbo.git upstream-limbo
+          test -f upstream-limbo/limbo-android-lib/src/main/jni/Makefile
+          test -f upstream-limbo/limbo-android-x86/build.gradle
+
+      - name: Fetch native dependencies
+        working-directory: upstream-limbo/limbo-android-lib/src/main/jni
+        run: |
+          wget -q https://download.qemu.org/qemu-5.1.0.tar.xz
+          tar -xf qemu-5.1.0.tar.xz
+          mv qemu-5.1.0 qemu
+          wget -q https://ftp.gnome.org/pub/GNOME/sources/glib/2.56/glib-2.56.1.tar.xz
+          tar -xf glib-2.56.1.tar.xz
+          mv glib-2.56.1 glib
+          wget -q https://sourceware.org/pub/libffi/libffi-3.3.tar.gz
+          tar -xzf libffi-3.3.tar.gz
+          mv libffi-3.3 libffi
+          wget -q https://www.cairographics.org/releases/pixman-0.40.0.tar.gz
+          tar -xzf pixman-0.40.0.tar.gz
+          mv pixman-0.40.0 pixman
+          wget -q https://www.libsdl.org/release/SDL2-2.0.8.tar.gz
+          tar -xzf SDL2-2.0.8.tar.gz
+          mv SDL2-2.0.8 SDL2
+
+      - name: Apply Android compatibility patches
+        working-directory: upstream-limbo/limbo-android-lib/src/main/jni
+        run: |
+          patch -d qemu -p1 < patches/qemu-5.1.0.patch
+          patch -d glib -p1 < patches/glib-2.56.1.patch
+          patch -d SDL2 -p1 < patches/sdl2-2.0.8.patch
+          make clean
+
+      - name: Compile QEMU for Android ARM64
+        working-directory: upstream-limbo/limbo-android-lib/src/main/jni
+        env:
+          NDK_ROOT: ${{ env.ANDROID_NDK_ROOT }}
+          NDK_MODULE_PATH: ${{ env.ANDROID_NDK_ROOT }}/sources
+          USE_QEMU_VERSION: "5.1.0"
+          BUILD_GUEST: x86_64-softmmu
+        run: |
+          make -C qemu/roms bios seavgabios
+          make limbo BUILD_HOST=arm64-v8a
+
+      - name: Apply ZYVORA app identity
+        working-directory: upstream-limbo
+        run: |
+          sed -i 's/applicationId "com.limbo.emu.main"/applicationId "com.zyvora.vm"/' limbo-android-x86/build.gradle
+          sed -i 's/Limbo x86 PC Emulator/ZYVORA VM/g; s/Limbo x86/ZYVORA VM/g' limbo-android-x86/src/main/res/values/strings.xml
+          sed -i 's/android:label="Limbo x86 PC Emulator"/android:label="ZYVORA VM"/' limbo-android-x86/src/main/AndroidManifest.xml
+          grep -q 'applicationId "com.zyvora.vm"' limbo-android-x86/build.gradle
+          grep -q 'ZYVORA VM' limbo-android-x86/src/main/res/values/strings.xml
+
+      - name: Build APK
+        working-directory: upstream-limbo
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :limbo-android-x86:assembleDebug
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp limbo-android-x86/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/dist/ZYVORA-VM-ARM64-debug.apk"
+          unzip -l "$GITHUB_WORKSPACE/dist/ZYVORA-VM-ARM64-debug.apk" | grep -E 'libqemu-system|liblimbo.so'
+
+      - name: Upload ZYVORA VM APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZYVORA-VM-ARM64-QEMU-APK
+          path: dist/ZYVORA-VM-ARM64-debug.apk
+          if-no-files-found: error
+          retention-days: 14
