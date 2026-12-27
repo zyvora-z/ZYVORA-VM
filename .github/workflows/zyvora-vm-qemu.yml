@@ -95,6 +95,11 @@ jobs:
           test -f ../jniLibs/arm64-v8a/liblimbo.so
           test -f ../../../../limbo-android-x86/src/main/jniLibs/arm64-v8a/libqemu-system-x86_64.so
 
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '6.7.1'
+
       - name: Apply ZYVORA app identity
         working-directory: upstream-limbo
         run: |
@@ -109,8 +114,7 @@ jobs:
         working-directory: upstream-limbo
         run: |
           set -euxo pipefail
-          chmod +x gradlew
-          ./gradlew --no-daemon :limbo-android-x86:assembleDebug
+          gradle --no-daemon :limbo-android-x86:assembleDebug
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp limbo-android-x86/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/dist/ZYVORA-VM-ARM64-debug.apk"
           unzip -l "$GITHUB_WORKSPACE/dist/ZYVORA-VM-ARM64-debug.apk" | grep -E 'libqemu-system-x86_64.so|liblimbo.so'
