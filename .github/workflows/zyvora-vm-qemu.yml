@@ -50,11 +50,12 @@ jobs:
       - name: Fetch native dependencies
         working-directory: upstream-limbo/limbo-android-lib/src/main/jni
         run: |
+          set -euxo pipefail
           wget -q https://download.qemu.org/qemu-5.1.0.tar.xz
-          tar -xf qemu-5.1.0.tar.xz
+          tar -xJf qemu-5.1.0.tar.xz
           mv qemu-5.1.0 qemu
           wget -q https://ftp.gnome.org/pub/GNOME/sources/glib/2.56/glib-2.56.1.tar.xz
-          tar -xf glib-2.56.1.tar.xz
+          tar -xJf glib-2.56.1.tar.xz
           mv glib-2.56.1 glib
           wget -q https://sourceware.org/pub/libffi/libffi-3.3.tar.gz
           tar -xzf libffi-3.3.tar.gz
@@ -66,28 +67,38 @@ jobs:
           tar -xzf SDL2-2.0.8.tar.gz
           mv SDL2-2.0.8 SDL2
 
-      - name: Apply Android compatibility patches
+      - name: Apply upstream Android patches
         working-directory: upstream-limbo/limbo-android-lib/src/main/jni
+        shell: bash
         run: |
-          patch -d qemu -p1 < patches/qemu-5.1.0.patch
-          patch -d glib -p1 < patches/glib-2.56.1.patch
-          patch -d SDL2 -p1 < patches/sdl2-2.0.8.patch
-          make clean
+          set -euxo pipefail
+          cd qemu
+          patch --batch --forward --verbose -p1 < ../patches/qemu-5.1.0.patch
+          cd ../glib
+          patch --batch --forward --verbose -p1 < ../patches/glib-2.56.1.patch
+          cd ../SDL2
+          patch --batch --forward --verbose -p1 < ../patches/sdl2-2.0.8.patch
+          cd ..
+          test -f qemu/configure
+          test -f glib/configure.ac
+          test -f SDL2/Android.mk
 
       - name: Compile QEMU for Android ARM64
         working-directory: upstream-limbo/limbo-android-lib/src/main/jni
         env:
           NDK_ROOT: ${{ env.ANDROID_NDK_ROOT }}
-          NDK_MODULE_PATH: ${{ env.ANDROID_NDK_ROOT }}/sources
           USE_QEMU_VERSION: "5.1.0"
           BUILD_GUEST: x86_64-softmmu
         run: |
-          make -C qemu/roms bios seavgabios
-          make limbo BUILD_HOST=arm64-v8a
+          set -euxo pipefail
+          make limbo BUILD_HOST=arm64-v8a BUILD_GUEST=x86_64-softmmu USE_QEMU_VERSION=5.1.0 NDK_ROOT="$NDK_ROOT"
+          test -f ../jniLibs/arm64-v8a/liblimbo.so
+          test -f ../../../../limbo-android-x86/src/main/jniLibs/arm64-v8a/libqemu-system-x86_64.so
 
       - name: Apply ZYVORA app identity
         working-directory: upstream-limbo
         run: |
+          set -euxo pipefail
           sed -i 's/applicationId "com.limbo.emu.main"/applicationId "com.zyvora.vm"/' limbo-android-x86/build.gradle
           sed -i 's/Limbo x86 PC Emulator/ZYVORA VM/g; s/Limbo x86/ZYVORA VM/g' limbo-android-x86/src/main/res/values/strings.xml
           sed -i 's/android:label="Limbo x86 PC Emulator"/android:label="ZYVORA VM"/' limbo-android-x86/src/main/AndroidManifest.xml
@@ -97,11 +108,12 @@ jobs:
       - name: Build APK
         working-directory: upstream-limbo
         run: |
+          set -euxo pipefail
           chmod +x gradlew
           ./gradlew --no-daemon :limbo-android-x86:assembleDebug
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp limbo-android-x86/build/outputs/apk/debug/*.apk "$GITHUB_WORKSPACE/dist/ZYVORA-VM-ARM64-debug.apk"
-          unzip -l "$GITHUB_WORKSPACE/dist/ZYVORA-VM-ARM64-debug.apk" | grep -E 'libqemu-system|liblimbo.so'
+          unzip -l "$GITHUB_WORKSPACE/dist/ZYVORA-VM-ARM64-debug.apk" | grep -E 'libqemu-system-x86_64.so|liblimbo.so'
 
       - name: Upload ZYVORA VM APK
         uses: actions/upload-artifact@v4
