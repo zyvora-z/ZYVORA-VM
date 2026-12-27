@@ -27,7 +27,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y git wget curl make autoconf automake libtool-bin pkg-config flex bison gettext texinfo rsync libltdl-dev g++-multilib python3 patch xz-utils
+          sudo apt-get install -y git wget curl make autoconf automake libtool-bin pkg-config flex bison gettext texinfo rsync libltdl-dev g++-multilib python3 patch xz-utils gtk-doc-tools
 
       - name: Set up Java
         uses: actions/setup-java@v4
